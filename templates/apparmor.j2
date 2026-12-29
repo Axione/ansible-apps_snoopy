@@ -1,0 +1,4 @@
+{{ ansible_managed | comment }}
+# Included by every profile which uses <abstractions/base>
+{{ (__snoopy_library.stdout | trim) | dirname }}/libsnoopy.so* mr,
+{{ _snoopy_cfg_file }} r,

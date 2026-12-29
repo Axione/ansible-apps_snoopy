@@ -40,6 +40,59 @@
   failed_when: __snoopy_load.rc != 0 or __snoopy_load.stderr | length > 0
   check_mode: false
 
+# The programs confined by AppArmor also preload the library: refused outside of the system folders
+- name: "Check AppArmor local rules are supported"
+  ansible.builtin.command: grep -F 'abstractions/base.d' /etc/apparmor.d/abstractions/base
+  register: __snoopy_apparmor
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ansible_facts.os_family == 'Debian'
+
+- name: "Allow snoopy in every AppArmor profile"
+  when: __snoopy_apparmor.rc | default(1) == 0
+  block:
+    - name: "Create AppArmor local rules directory"
+      ansible.builtin.file:
+        path: /etc/apparmor.d/abstractions/base.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: "Add snoopy AppArmor rules"
+      ansible.builtin.template:
+        src: apparmor.j2
+        dest: /etc/apparmor.d/abstractions/base.d/snoopy
+        owner: root
+        group: root
+        mode: '0644'
+      register: __snoopy_apparmor_rules
+
+    - name: "Read AppArmor service state"
+      ansible.builtin.systemd:
+        name: apparmor
+      register: __snoopy_apparmor_service
+      failed_when: false
+
+    # Not a handler: the library is enabled just after. Never started when the administrator has disabled it, but a single
+    # wrong profile is enough to put it in the failed state. The profiles of a container are those of its host.
+    - name: "Reload AppArmor profiles"  # noqa: no-handler
+      ansible.builtin.systemd:
+        name: apparmor
+        state: reloaded
+      register: __snoopy_apparmor_reload
+      failed_when: false
+      when:
+        - __snoopy_apparmor_rules is changed
+        - (__snoopy_apparmor_service.status | default({})).ActiveState | default('') in ['active', 'failed']
+        - ansible_facts.virtualization_type | default('') not in ['docker', 'lxc', 'container', 'podman']
+
+    - name: "Warn when AppArmor profiles cannot be reloaded"
+      ansible.builtin.debug:
+        msg: "AppArmor could not reload its profiles, see systemctl status apparmor: {{ __snoopy_apparmor_reload.msg }}"
+      when: __snoopy_apparmor_reload.msg | default('') | length > 0
+
 - name: "Enable snoopy (/etc/ld.so.preload)"
   ansible.builtin.lineinfile:
     path: /etc/ld.so.preload

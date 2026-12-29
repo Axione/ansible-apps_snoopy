@@ -1,0 +1,45 @@
+---
+# Only the packages installed by this run: ansible_facts.packages was read before the installation of the requirements,
+# gcc or wget may be needed by something else on the host
+- name: "Uninstall unnecessary requirements"
+  ansible.builtin.package:
+    name: "{{ __snoopy_pkg_uninstall }}"
+    state: absent
+  vars:
+    __snoopy_pkg_uninstall: >-
+      {{ (_snoopy_compile_pkg_uninstall + (['libc6-dev'] if ansible_facts.os_family == 'Debian' else []))
+         | difference(ansible_facts.packages) }}
+  register: __pkg_result
+  retries: 12
+  delay: 10
+  until: __pkg_result is success
+  when: __snoopy_pkg_uninstall | length > 0
+
+# Their dependencies stay, among them the real compiler (gcc-14, cpp-14...). The autoremove of apt and dnf applies to
+# the whole host: old kernels, or libraries still used by something installed by hand. Its list is only used to choose
+# among the new packages. The modules cannot give this list without removing the packages.
+# Debian: another package suggesting a compiler is not a reason to keep it.
+- name: "List the packages no longer needed"  # noqa: command-instead-of-module
+  ansible.builtin.command: >-
+    {{ 'dnf --quiet repoquery --unneeded --queryformat "Remv %{name}"' if ansible_facts.os_family == 'RedHat' else
+       'apt-get --simulate autoremove -o APT::Get::Purge=false
+       -o APT::AutoRemove::RecommendsImportant=false -o APT::AutoRemove::SuggestsImportant=false' }}
+  environment:
+    LC_ALL: C
+  register: __snoopy_unneeded
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: "Uninstall those installed by this run"
+  ansible.builtin.package:
+    name: "{{ __snoopy_pkg_unneeded }}"
+    state: absent
+  vars:
+    __snoopy_pkg_unneeded: >-
+      {{ __snoopy_unneeded.stdout | default('') | regex_findall('^Remv (\S+)', multiline=True)
+         | unique | difference(ansible_facts.packages) }}
+  register: __pkg_result
+  retries: 12
+  delay: 10
+  until: __pkg_result is success
+  when: __snoopy_pkg_unneeded | length > 0

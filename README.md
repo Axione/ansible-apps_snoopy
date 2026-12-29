@@ -82,7 +82,7 @@ See [variables](/defaults/main.yml) for the full list with raw defaults.
 | `snoopy_checksum` | SHA256 of 2.5.2, empty for other versions | Checksum of the tarball (`sha256:...`). Upstream publishes none: set it when changing `snoopy_version`, empty disables the verification. |
 | `snoopy_build_dir` | `snoopy-{{ snoopy_version }}` | Name of the directory contained in the tarball. |
 | `snoopy_tmp_dir` | `/tmp` | Where the temporary build directory is created. Must allow execution. |
-| `snoopy_uninstall_pkg` | `true` | Remove gcc, make and wget after the build. Those already present before the build are kept. |
+| `snoopy_uninstall_pkg` | `true` | Remove gcc, make, wget, libc6-dev and their dependencies after the build. Those already present before the build are kept. |
 | `snoopy_configure_options` | `--enable-config-file --sysconfdir=/etc --enable-filtering` | Options of `./configure`. |
 
 ### Repo install (Debian family)
@@ -115,12 +115,17 @@ Internal variables (`vars/main.yml`): path of `snoopyctl`, releases served by th
 >
 > Processes already running are logged only once restarted.
 >
+> A compiler left by a previous version of the role is considered as a package of the host: it is kept.
+>
+> AppArmor: when it supports `abstractions/base.d` (Debian 12 and later, Ubuntu), the role allows every profile to load the library and to read `/etc/snoopy.ini`, then reloads the profiles if the service is active. On Debian 11, a library built from source stays refused to the confined programs: use the `repo` mode.
+>
 
 ## Generated files layout
 
 ```text
 /etc/snoopy.ini
 /etc/ld.so.preload
+/etc/apparmor.d/abstractions/base.d/snoopy   (when AppArmor supports it)
 /var/log/snoopy.log                      (src mode)
 /etc/apt/sources.list.d/snoopy-stable.list, /etc/apt/trusted.gpg.d/snoopy.asc   (repo mode, upstream repository)
 /etc/yum.repos.d/snoopy.repo             (repo mode, EL)

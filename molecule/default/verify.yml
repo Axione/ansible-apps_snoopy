@@ -28,3 +28,39 @@
         file_type: any
       register: __snoopy_leftovers
       failed_when: __snoopy_leftovers.matched > 0
+
+    - name: Search a compiler left by the build
+      ansible.builtin.find:
+        paths: /usr/bin
+        patterns: ["*gcc*", "*cpp*", "make"]
+        file_type: any
+      register: __snoopy_compiler
+      failed_when: __snoopy_compiler.matched > 0
+
+    - name: Gather package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Check the other packages no longer needed are still there
+      ansible.builtin.assert:
+        that: ansible_facts.packages.keys() | select('match', 'libonig|oniguruma') | length > 0
+
+    - name: Check the tools used by snoopyctl are still there
+      ansible.builtin.command: socat -V
+      changed_when: false
+
+    # Only parsed, nothing is loaded in the kernel
+    - name: Check a confined program can load the library
+      ansible.builtin.shell: |
+        set -eo pipefail
+        grep -qF 'abstractions/base.d' /etc/apparmor.d/abstractions/base 2>/dev/null || exit 0
+        profile='#include <tunables/global>
+        profile snoopy_molecule { #include <abstractions/base>
+        }'
+        echo "$profile" | apparmor_parser --skip-kernel-load --skip-cache
+        rules=$(echo "$profile" | apparmor_parser --preprocess)
+        grep -qF '/usr/local/lib/libsnoopy.so* mr,' <<< "$rules"
+        grep -qF '/etc/snoopy.ini r,' <<< "$rules"
+      args:
+        executable: /bin/bash
+      changed_when: false

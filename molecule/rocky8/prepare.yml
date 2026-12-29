@@ -20,3 +20,22 @@
         repo: "deb http://archive.debian.org/debian-security bullseye-security main"
         filename: security
       when: ansible_facts.distribution_release == 'bullseye'
+
+    # Not needed anymore, but not installed by the role either: must stay
+    - name: Install a package with a library
+      ansible.builtin.package:
+        name: jq
+        state: present
+
+    - name: Leave its library alone
+      ansible.builtin.package:
+        name: jq
+        state: absent
+
+    # Its service does not load any profile from a container
+    - name: Install AppArmor to check the rules of the role
+      ansible.builtin.apt:
+        name: apparmor
+        state: present
+        update_cache: true
+      when: ansible_facts.os_family == 'Debian'
